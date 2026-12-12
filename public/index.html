@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoShield Store Finder | Hyderabad — Dynamic Bitmask k-D Tree</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Top Navigation Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+          <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#1a73e8"/>
+          <circle cx="12" cy="9" r="2.7" fill="#ffffff"/>
+        </svg>
+      </div>
+      <div>
+        <h1>GeoShield <span class="brand-accent">k-D</span></h1>
+        <p class="subtitle">Privacy-Preserving Multi-Label Store Finder &bull; Hyderabad &amp; Global</p>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Main Views">
+      <button class="tab-btn active" data-tab="finder" role="tab">🗺️ Explore Map</button>
+      <button class="tab-btn" data-tab="tree" role="tab">🌳 k-D Tree Inspector</button>
+      <button class="tab-btn" data-tab="dynamic" role="tab">🏪 Store &amp; City Manager</button>
+      <button class="tab-btn" data-tab="benchmark" role="tab">📊 Research &amp; Drawbacks Lab</button>
+    </nav>
+
+    <div class="topbar-right">
+      <button type="button" class="btn-tour" id="btn-start-tour" title="Interactive Viva Presentation Walkthrough">🎓 Viva Tour</button>
+      <select id="city-select" class="city-select" title="Switch Preset City">
+        <option value="hyderabad" selected>📍 Hyderabad</option>
+        <option value="bengaluru">📍 Bengaluru</option>
+        <option value="manhattan">📍 Manhattan</option>
+        <option value="san_francisco">📍 San Francisco</option>
+      </select>
+      <span class="status-badge" id="pill-stores">240 Stores</span>
+      <span class="status-badge shield" id="pill-budget">🔒 Shield ON</span>
+    </div>
+  </header>
+
+  <!-- TAB 1: GOOGLE-MAPS-STYLE EXPLORE VIEW -->
+  <main id="tab-finder" class="tab-panel active finder-panel">
+    <div class="explore-shell">
+      <!-- Left Floating/Docked Google-Maps-Style Panel -->
+      <aside class="sidebar" id="explorer-sidebar">
+        <!-- View Switcher inside Sidebar: Search vs Store Detail vs Directions -->
+        <div id="sidebar-search-view" class="sidebar-view">
+          <div class="sidebar-top">
+            <!-- Google-Maps-Style Omni Search -->
+            <div class="omni-search-wrap">
+              <div class="search-box">
+                <span class="search-icon">🔍</span>
+                <input
+                  type="text"
+                  id="quick-search"
+                  autocomplete="off"
+                  placeholder="Search Hyderabad areas, stores, or any city..."
+                />
+                <button type="button" class="icon-btn" id="btn-my-gps" title="Use My Current GPS Location">🎯</button>
+              </div>
+              <div id="geocode-dropdown" class="geocode-dropdown hidden"></div>
+            </div>
+
+            <!-- Global Region Action Banner (appears when jumping outside preset) -->
+            <div id="global-seed-banner" class="global-banner hidden">
+              <span id="global-seed-text">Moved to a new region.</span>
+              <button type="button" class="btn-mini primary" id="btn-seed-here">Seed Stores Here</button>
+            </div>
+
+            <!-- Quick Area Jump Pills -->
+            <div class="area-strip" id="area-strip"></div>
+
+            <!-- Category Filter Pills -->
+            <div class="section-label">
+              <span>Categories &amp; Multi-Label Filter</span>
+              <select id="q-match-mode" class="mini-select" title="Match any or all selected categories">
+                <option value="any">Match: Any</option>
+                <option value="all">Match: All (Multi-Label)</option>
+              </select>
+            </div>
+            <div id="label-chips" class="category-pills"></div>
+
+            <!-- Filter & Sort Row -->
+            <div class="quick-filters">
+              <label class="filter-pill">
+                <input type="checkbox" id="q-open" />
+                <span>Open Now</span>
+              </label>
+              <select id="sort-preset" class="filter-select" title="Sort Priority">
+                <option value="balanced">Best Match</option>
+                <option value="nearest">Nearest</option>
+                <option value="rated">Top Rated</option>
+              </select>
+              <select id="q-radius" class="filter-select" title="Search Radius">
+                <option value="3">3 km</option>
+                <option value="6" selected>6 km</option>
+                <option value="12">12 km</option>
+                <option value="25">Whole City</option>
+              </select>
+              <select id="q-k" class="filter-select" title="Result Count">
+                <option value="5" selected>Top 5</option>
+                <option value="10">Top 10</option>
+                <option value="15">Top 15</option>
+              </select>
+            </div>
+
+            <!-- Privacy Shield Bar -->
+            <div class="privacy-card">
+              <div class="privacy-card-head">
+                <span>🔒 Location Privacy Shield</span>
+                <div class="seg-control" id="privacy-presets">
+                  <button type="button" class="seg-btn" data-mode="high">High</button>
+                  <button type="button" class="seg-btn active" data-mode="balanced">Balanced</button>
+                  <button type="button" class="seg-btn" data-mode="off">Off</button>
+                </div>
+              </div>
+              <p class="privacy-caption" id="privacy-caption">
+                Your real GPS stays on your device. Server only sees a cloaked point + 3 decoy queries.
+              </p>
+              <div class="privacy-sliders">
+                <label>
+                  <span>ε Privacy: <strong id="lbl-eps-val">1.2</strong>/km</span>
+                  <input type="range" id="q-epsilon" min="0.4" max="3.0" step="0.1" value="1.2" />
+                </label>
+                <label>
+                  <span>Decoys: <strong id="lbl-decoy-val">3</strong></span>
+                  <input type="range" id="q-decoys" min="0" max="6" step="1" value="3" />
+                </label>
+              </div>
+            </div>
+
+            <!-- Main Action Buttons -->
+            <div class="action-row">
+              <button class="btn primary full" id="btn-search">Find Nearest Stores</button>
+              <button class="btn emerald full" id="btn-trip">Plan Multi-Stop Route</button>
+            </div>
+          </div>
+
+          <!-- Results List -->
+          <div class="results-header">
+            <strong id="results-title">Nearby Stores</strong>
+            <span class="muted" id="results-subtitle">Click map to move your pin</span>
+          </div>
+          <div id="results-list" class="results-list"></div>
+
+          <!-- Collapsible Technical Inspector for Project Viva / Demo -->
+          <details class="tech-drawer">
+            <summary>⚙️ Live k-D Tree &amp; Privacy Proof (Technical View)</summary>
+            <div class="tech-drawer-body">
+              <div id="kd-metrics-bar" class="tech-stats-row"></div>
+              <div class="audit-grid">
+                <div class="audit-box client">
+                  <div class="audit-title">Your Device Knows</div>
+                  <div id="audit-client" class="audit-body">--</div>
+                </div>
+                <div class="audit-box server">
+                  <div class="audit-title">Cloud Server Sees</div>
+                  <div id="audit-server" class="audit-body">--</div>
+                </div>
+              </div>
+              <div class="tech-actions">
+                <button class="btn outline small" id="btn-trace-anim">⚡ Animate k-D Pruning</button>
+                <button class="btn outline small" id="btn-live-battle">⚔️ Query Battle</button>
+                <button class="btn outline small" id="btn-attack-sim">🛡️ Attack Audit</button>
+                <button class="btn outline small" id="btn-reset-budget">Reset ε</button>
+              </div>
+              <div id="attack-sim-box" class="attack-sim-box hidden"></div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Google-Maps-Style Store Detail Drawer View -->
+        <div id="sidebar-detail-view" class="sidebar-view hidden">
+          <div class="drawer-nav">
+            <button type="button" class="btn-back" id="btn-detail-back">&larr; Back to results</button>
+            <span class="badge-pill" id="detail-id-badge">ST-0001</span>
+          </div>
+          <div id="store-detail-body" class="detail-body"></div>
+        </div>
+
+        <!-- Turn-by-Turn Road Directions Drawer View -->
+        <div id="sidebar-directions-view" class="sidebar-view hidden">
+          <div class="drawer-nav">
+            <button type="button" class="btn-back" id="btn-dir-back">&larr; Back</button>
+            <span class="badge-pill emerald" id="dir-source-badge">Road Route</span>
+          </div>
+          <div id="directions-body" class="detail-body"></div>
+        </div>
+      </aside>
+
+      <!-- Main Map Viewport -->
+      <section class="map-stage">
+        <!-- Floating Map Controls (Google Maps Style) -->
+        <div class="map-floating-bar">
+          <div class="chip-group">
+            <button class="map-chip active" id="btn-style-street">🗺️ Street</button>
+            <button class="map-chip" id="btn-style-sat">🛰️ Satellite</button>
+            <button class="map-chip" id="btn-style-dark">🌙 Dark</button>
+          </div>
+          <div class="chip-group">
+            <button class="map-chip" id="btn-toggle-splits" title="Show Dynamic k-D Tree Hyperplane Splits">📐 k-D Grid</button>
+            <button class="map-chip" id="btn-toggle-voronoi" title="Compare against Base Paper Static Voronoi Cells">🔷 Base Voronoi</button>
+            <button class="map-chip" id="btn-toggle-privacy" title="Show Geo-Indistinguishability Noise + Decoys">🛡️ Privacy Cloud</button>
+            <button class="map-chip" id="btn-trace-map" title="Animate Step-by-Step Bitmask Pruning">⚡ Trace Search</button>
+          </div>
+          <div class="chip-group">
+            <button class="map-chip" id="btn-toggle-add">➕ Add Store</button>
+            <button class="map-chip" id="btn-box-scan">🔲 Scan Area</button>
+            <button class="map-chip" id="btn-osm-sync" title="Load real OpenStreetMap stores around current map center">🌍 Live OSM POIs</button>
+            <button class="map-chip" id="btn-battle-map" title="Compare Base Paper vs GeoShield on this exact query">⚔️ Battle</button>
+          </div>
+        </div>
+
+        <!-- Live Trace Animation HUD -->
+        <div id="trace-hud" class="trace-hud hidden">
+          <div class="trace-hud-top">
+            <strong>⚡ k-D Bitmask Search Trace</strong>
+            <button type="button" class="icon-btn-xs" id="btn-close-trace">✕</button>
+          </div>
+          <div id="trace-hud-body" class="trace-hud-body">Ready...</div>
+        </div>
+
+        <!-- Leaflet Map Container -->
+        <div id="leaflet-map" class="map-container"></div>
+        <canvas id="fallback-canvas" class="map-container hidden" width="1100" height="720"></canvas>
+
+        <!-- Floating Legend -->
+        <div class="map-legend">
+          <span><i class="leg-dot you"></i> You (Drag/Click)</span>
+          <span><i class="leg-dot top"></i> Top Matches</span>
+          <span><i class="leg-dot pert"></i> Cloaked / Decoys</span>
+          <span><i class="leg-dot route"></i> Road Route</span>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- TAB 2: INTERACTIVE k-D TREE & ARCHITECTURE INSPECTOR -->
+  <main id="tab-tree" class="tab-panel padded-panel">
+    <div class="tree-lab-layout">
+      <section class="card">
+        <div class="section-head wrap">
+          <div>
+            <h2>Live Dynamic Bitmask k-D Tree Visualizer</h2>
+            <p class="muted">
+              Inspect the top levels of the live k-D tree currently indexing your map. Every node carries a 12-bit subtree OR-mask for <code>O(1)</code> multi-label pruning and updates incrementally without full-city Voronoi rebuilds.
+            </p>
+          </div>
+          <div class="btn-inline">
+            <button class="btn outline" id="btn-refresh-tree">🔄 Refresh Tree</button>
+            <button class="btn primary" id="btn-rebalance-tree-tab">⚖️ Compact Rebalance</button>
+          </div>
+        </div>
+        <div id="tree-inspector-kpis" class="tree-kpis-row"></div>
+        <div class="svg-tree-wrap">
+          <svg id="kd-svg-canvas" viewBox="0 0 1120 430" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+        <div id="tree-node-detail" class="node-detail-strip">Click any node in the tree diagram above to inspect its split axis, coordinates, active stores, and 12-bit label bitmask.</div>
+      </section>
+
+      <section class="card">
+        <h2>Architecture Upgrade: Base Paper (EPmNN) vs. GeoShield k-D</h2>
+        <div class="arch-compare-grid">
+          <div class="arch-col base">
+            <h3>Base Paper: EPmNN (Static Vo²d-Tree + SHE)</h3>
+            <div class="arch-flow">
+              <div class="flow-step">1. Precompute static per-label Voronoi cells across city</div>
+              <div class="flow-arrow">&darr;</div>
+              <div class="flow-step">2. Build combinatorial <code>O(|L|²)</code> Overlapping Tables</div>
+              <div class="flow-arrow">&darr;</div>
+              <div class="flow-step">3. Encrypt query with 512-bit SHE &amp; run ciphertext comparisons at nodes</div>
+              <div class="flow-arrow">&darr;</div>
+              <div class="flow-step warn">Limitations: Static rebuilds on store edits, high SHE latency, Euclidean-only 1-NN, single-point access leaks</div>
+            </div>
+          </div>
+          <div class="arch-col prop">
+            <h3>Our System: GeoShield Dynamic Bitmask k-D Tree</h3>
+            <div class="arch-flow">
+              <div class="flow-step">1. Client applies Planar Laplace <code>ε</code>-DP + generates shuffled decoy batch</div>
+              <div class="flow-arrow">&darr;</div>
+              <div class="flow-step">2. Server traverses Dynamic k-D Tree with <code>O(1)</code> bitwise subtree bitmask pruning</div>
+              <div class="flow-arrow">&darr;</div>
+              <div class="flow-step">3. Triangle-inequality radius check guarantees 100% Top-k candidate coverage</div>
+              <div class="flow-arrow">&darr;</div>
+              <div class="flow-step ok">4. Client discards decoys &amp; ranks by Road/Haversine, Rating, Price, Wait + 2-Opt Trip</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- TAB 3: STORE & CITY MANAGER -->
+  <main id="tab-dynamic" class="tab-panel padded-panel">
+    <div class="dynamic-layout">
+      <div class="dynamic-left-col">
+        <section class="card">
+          <h2>Add a New Store (Dynamic O(log N) Insert)</h2>
+          <p class="muted">
+            Adding or updating a store modifies only its local k-D path and refreshes parent bitmasks—zero global Voronoi reconstruction.
+          </p>
+
+          <form id="form-add-store" class="form-grid">
+            <div class="field"><label>Store Name</label><input type="text" id="add-name" value="Ratnadeep Select (Banjara Hills)" required /></div>
+            <div class="field"><label>Street Address</label><input type="text" id="add-addr" value="Road No. 12, Banjara Hills, Hyderabad" /></div>
+            <div class="field"><label>Latitude</label><input type="number" step="0.0001" id="add-lat" value="17.4165" required /></div>
+            <div class="field"><label>Longitude</label><input type="number" step="0.0001" id="add-lon" value="78.4385" required /></div>
+            <div class="field"><label>Rating (1–5)</label><input type="number" step="0.1" min="1" max="5" id="add-rating" value="4.7" /></div>
+            <div class="field"><label>Price Tier</label>
+              <select id="add-price">
+                <option value="1">₹ Budget</option>
+                <option value="2" selected>₹₹ Moderate</option>
+                <option value="3">₹₹₹ Premium</option>
+              </select>
+            </div>
+            <div class="field full">
+              <label>Categories &amp; Amenities</label>
+              <div id="add-label-chips" class="category-pills"></div>
+            </div>
+            <div class="field full row-end">
+              <button type="submit" class="btn primary">Add Store to Live Map</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>Global City Seeder &amp; Dataset Controls</h2>
+          <p class="muted">Defaulted to Hyderabad Metro, or jump &amp; seed stores anywhere in the world.</p>
+          <div class="seed-anywhere-row">
+            <input type="text" id="global-place-input" placeholder="Enter any city worldwide (e.g. Warangal, Pune, Tokyo)..." />
+            <button class="btn emerald" id="btn-global-seed">🌍 Seed Stores</button>
+          </div>
+          <div class="reset-row">
+            <label>Store Count: <input type="number" id="reset-count" value="240" min="50" max="1000" /></label>
+            <div class="btn-inline">
+              <button class="btn outline" id="btn-reset-dataset">Regenerate City</button>
+              <button class="btn outline" id="btn-rebalance-tree">Compact Rebalance</button>
+            </div>
+          </div>
+          <div class="tree-stats-grid" id="tree-stats-grid"></div>
+          <hr class="sep" />
+          <div class="btn-inline">
+            <a class="btn outline small" href="/api/stores/export">⬇️ Export Stores CSV</a>
+            <label class="btn outline small" style="cursor:pointer">
+              ⬆️ Import Stores CSV
+              <input type="file" id="csv-upload" accept=".csv" style="display:none" />
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="section-head">
+          <h2>Live Store Directory</h2>
+          <input type="search" id="dir-filter" class="dir-search" placeholder="Filter by store name, area, or category..." />
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Store &amp; Location</th>
+                <th>Categories</th>
+                <th>Rating</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="store-table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- TAB 4: RESEARCH EVALUATION & DRAWBACKS LAB -->
+  <main id="tab-benchmark" class="tab-panel padded-panel">
+    <div class="bench-layout">
+      <section class="card">
+        <div class="section-head wrap">
+          <div>
+            <h2>Base Paper (EPmNN) vs. Our GeoShield k-D System</h2>
+            <p class="muted">Live head-to-head simulation comparing the Base Paper (Static Vo²d-tree + Overlapping Tables + 512-bit SHE) against our Dynamic Bitmask k-D Tree + Geo-Indistinguishability.</p>
+          </div>
+          <div class="bench-controls">
+            <label>Stores: <input type="number" id="bench-n" value="300" min="50" max="1200" step="50" /></label>
+            <label>Top-k: <input type="number" id="bench-k" value="5" min="1" max="20" /></label>
+            <label>Privacy ε: <input type="number" id="bench-eps" value="1.2" min="0.2" max="4.0" step="0.1" /></label>
+            <button class="btn primary" id="btn-run-bench">▶ Run Benchmark</button>
+            <button class="btn outline" id="btn-run-sweep">📈 Scaling Sweep (100–800)</button>
+            <button class="btn outline" id="btn-run-ablation">🧪 Label &amp; ε Ablation</button>
+            <button class="btn emerald" id="btn-export-report">⬇️ Export Report (.md)</button>
+          </div>
+        </div>
+
+        <div id="bench-results"></div>
+
+        <div id="sweep-section" class="sweep-section hidden">
+          <h3 class="sweep-heading">Empirical Scaling Charts (N = 100 &rarr; 800 Stores)</h3>
+          <div class="sweep-charts">
+            <div class="chart-card">
+              <div class="chart-title">Query Latency (ms) — Lower is Faster</div>
+              <canvas id="chart-query-sweep" width="460" height="220"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title">Auxiliary Index Entries — Overlapping Table vs. Bitmask Tree</div>
+              <canvas id="chart-aux-sweep" width="460" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div id="ablation-section" class="sweep-section hidden">
+          <h3 class="sweep-heading">Ablation Studies: Multi-Label Explosion &amp; Privacy-Utility Tradeoff</h3>
+          <div class="sweep-charts">
+            <div class="chart-card">
+              <div class="chart-title">Drawback #2: Index Size as Categories Grow (L = 3 &rarr; 11)</div>
+              <canvas id="chart-label-ablation" width="460" height="220"></canvas>
+            </div>
+            <div class="chart-card">
+              <div class="chart-title">Drawback #3/#4: 100% Recall &amp; Adversary Error across ε (0.4 &rarr; 3.0)</div>
+              <canvas id="chart-privacy-ablation" width="460" height="220"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Base Paper Drawbacks Analyzed &amp; Resolved</h2>
+        <div class="drawback-cards-grid">
+          <article class="drawback-card">
+            <div class="dc-num">Drawback #1</div>
+            <h4>Static Vo²d-Tree &amp; Rebuild Cost</h4>
+            <p class="dc-base"><strong>Base Paper:</strong> Relies on static Voronoi cells &amp; overlapping tables; adding or closing stores requires full index reconstruction.</p>
+            <p class="dc-prop"><strong>Our Fix:</strong> Dynamic Lazy-Rebalancing k-D Tree with <code>O(log N)</code> inserts, in-place updates, tombstone soft-deletes, and localized scapegoat rebalancing.</p>
+          </article>
+          <article class="drawback-card">
+            <div class="dc-num">Drawback #2</div>
+            <h4>Combinatorial Overlapping Table Explosion</h4>
+            <p class="dc-base"><strong>Base Paper:</strong> Multi-label Voronoi tables grow at <code>O(|L|²)</code> pairs in build time and storage as categories increase.</p>
+            <p class="dc-prop"><strong>Our Fix:</strong> Single 64-bit subtree OR-bitmask + <code>has_open</code>/<code>max_rating</code> bounds per node for <code>O(1)</code> subtree pruning.</p>
+          </article>
+          <article class="drawback-card">
+            <div class="dc-num">Drawback #3</div>
+            <h4>Heavy SHE Ciphertext Latency</h4>
+            <p class="dc-base"><strong>Base Paper:</strong> Modular big-integer SHE arithmetic and dual-cloud secure comparisons at visited nodes incur high latency.</p>
+            <p class="dc-prop"><strong>Our Fix:</strong> Planar Laplace Geo-Indistinguishability (<code>ε</code>-DP) + Triangle-Inequality Local Re-Ranking guarantees 100% recall in milliseconds.</p>
+          </article>
+          <article class="drawback-card">
+            <div class="dc-num">Drawback #4</div>
+            <h4>Access Pattern &amp; Hotspot Leakage</h4>
+            <p class="dc-base"><strong>Base Paper:</strong> Single-point queries reveal spatial hotspots over repeated user queries to an honest-but-curious cloud.</p>
+            <p class="dc-prop"><strong>Our Fix:</strong> Shuffled Decoy Query Batching + Cumulative <code>ε</code> Budget Tracker + Live Adversary Inference Audit.</p>
+          </article>
+          <article class="drawback-card">
+            <div class="dc-num">Drawback #5</div>
+            <h4>Euclidean-Only 1-NN Limitation</h4>
+            <p class="dc-base"><strong>Base Paper:</strong> Ignores real road detours, store ratings, price tiers, open hours, wait times, and multi-stop errands.</p>
+            <p class="dc-prop"><strong>Our Fix:</strong> Real OSRM/urban road routing, multi-criteria weighted Top-k ranking, and 2-Opt Multi-Stop Errand Trip Planner.</p>
+          </article>
+          <article class="drawback-card">
+            <div class="dc-num">Drawback #6</div>
+            <h4>No Real Map or Interactive Visualization</h4>
+            <p class="dc-base"><strong>Base Paper:</strong> Purely mathematical offline prototype with no usable map UI or visual inspection tools.</p>
+            <p class="dc-prop"><strong>Our Fix:</strong> Google-Maps-style Hyderabad + Global UI with Street/Satellite/Dark tiles, SVG Tree Inspector, Voronoi vs. k-D overlays, and animated pruning trace.</p>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Guided Viva / Demo Tour Card -->
+  <div id="viva-tour-card" class="viva-tour-card hidden">
+    <div class="viva-head">
+      <span class="badge-pill" id="viva-step-badge">Step 1 / 6</span>
+      <button type="button" class="icon-btn-xs dark" id="btn-viva-close">✕</button>
+    </div>
+    <h3 id="viva-title">Welcome to GeoShield k-D</h3>
+    <p id="viva-body"></p>
+    <div class="viva-actions">
+      <button type="button" class="btn outline small" id="btn-viva-prev">&larr; Prev</button>
+      <button type="button" class="btn primary small" id="btn-viva-next">Next &rarr;</button>
+    </div>
+  </div>
+
+  <!-- Side-by-Side Live Query Battle Modal -->
+  <div id="battle-modal" class="modal-backdrop hidden">
+    <div class="modal-card wide">
+      <div class="modal-head">
+        <div>
+          <h2>⚔️ Live Query Battle: Base Paper (EPmNN) vs. GeoShield k-D</h2>
+          <p class="muted" id="battle-subtitle">Running your exact current map query on both systems...</p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-battle">✕</button>
+      </div>
+      <div id="battle-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Full Store Edit Modal -->
+  <div id="edit-store-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2>✏️ Edit Store (O(log N) Live Update)</h2>
+          <p class="muted">Updates attributes in-place or relocates cleanly in the k-D tree without rebuilding the city.</p>
+        </div>
+        <button type="button" class="icon-btn" id="btn-close-edit">✕</button>
+      </div>
+      <form id="form-edit-store" class="form-grid" style="margin-top:12px;">
+        <input type="hidden" id="edit-id" />
+        <div class="field"><label>Store Name</label><input type="text" id="edit-name" required /></div>
+        <div class="field"><label>Street Address</label><input type="text" id="edit-addr" /></div>
+        <div class="field"><label>Latitude</label><input type="number" step="0.000001" id="edit-lat" required /></div>
+        <div class="field"><label>Longitude</label><input type="number" step="0.000001" id="edit-lon" required /></div>
+        <div class="field"><label>Rating (1–5)</label><input type="number" step="0.1" min="1" max="5" id="edit-rating" /></div>
+        <div class="field"><label>Price Tier</label>
+          <select id="edit-price">
+            <option value="1">₹ Budget</option>
+            <option value="2">₹₹ Moderate</option>
+            <option value="3">₹₹₹ Premium</option>
+          </select>
+        </div>
+        <div class="field"><label>Hours</label><input type="text" id="edit-hours" /></div>
+        <div class="field"><label>Status</label>
+          <select id="edit-open">
+            <option value="true">Open Now</option>
+            <option value="false">Closed</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label>Categories &amp; Amenities</label>
+          <div id="edit-label-chips" class="category-pills"></div>
+        </div>
+        <div class="field full row-end" style="gap:8px;margin-top:6px;">
+          <button type="button" class="btn outline" id="btn-cancel-edit">Cancel</button>
+          <button type="submit" class="btn primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script src="/app.js"></script>
+</body>
+</html>
