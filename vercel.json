@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
     "api/**/*.py": {
-      "excludeFiles": "{tests/**,__pycache__/**,**/*.pyc}"
+      "excludeFiles": "{tests/**,docs/**,__pycache__/**,**/*.pyc}"
     }
   },
   "rewrites": [
