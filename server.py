@@ -145,70 +145,75 @@ def _compute_road_route(waypoints: List[Dict[str, float]]) -> Dict[str, object]:
 
 
 def _fetch_osm_pois(lat: float, lon: float, radius_m: int = 3500) -> Tuple[List[Store], str]:
-    """Fetch real-world POIs around (lat, lon) via OpenStreetMap Overpass API."""
+    """Fetch real-world POIs around (lat, lon) via OpenStreetMap Overpass mirrors."""
     overpass_ql = (
-        f"[out:json][timeout:8];"
+        f"[out:json][timeout:6];"
         f"("
         f'node["shop"~"supermarket|convenience|bakery|electronics"](around:{radius_m},{lat},{lon});'
         f'node["amenity"~"pharmacy|cafe|charging_station|fast_food"](around:{radius_m},{lat},{lon});'
-        f");out body 120;"
+        f");out body 160;"
     )
-    url = f"https://overpass-api.de/api/interpreter?data={quote(overpass_ql)}"
+    mirrors = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+    ]
     stores: List[Store] = []
-    try:
-        data = _fetch_json_url(url, timeout=8.0)
-        for idx, el in enumerate(data.get("elements", [])):
-            tags = el.get("tags", {})
-            name = tags.get("name")
-            if not name:
-                continue
-            labels: List[str] = []
-            shop = tags.get("shop", "")
-            amenity = tags.get("amenity", "")
-            if shop in ("supermarket", "convenience"):
-                labels.append("grocery")
-            if shop == "bakery":
-                labels.append("bakery")
-            if shop == "electronics":
-                labels.append("electronics")
-            if amenity == "pharmacy":
-                labels.append("pharmacy")
-            if amenity in ("cafe", "fast_food"):
-                labels.append("cafe")
-            if amenity == "charging_station":
-                labels.append("ev_charging")
-            if tags.get("opening_hours") == "24/7":
-                labels.append("24_7")
-            if tags.get("wheelchair") == "yes":
-                labels.append("wheelchair_accessible")
-            if tags.get("drive_through") == "yes":
-                labels.append("drive_thru")
-            if tags.get("organic") in ("yes", "only"):
-                labels.append("organic")
-            if tags.get("parking"):
-                labels.append("parking")
-            if not labels:
-                labels = ["grocery"]
-            street = tags.get("addr:street") or tags.get("addr:suburb") or "OpenStreetMap Road"
-            stores.append(
-                Store(
-                    store_id=f"OSM-{el.get('id', idx)}",
-                    name=name,
-                    lat=round(float(el["lat"]), 6),
-                    lon=round(float(el["lon"]), 6),
-                    labels=labels,
-                    rating=round(4.0 + ((idx * 7) % 10) / 10.0, 1),
-                    price_tier=(idx % 3) + 1,
-                    is_open=True,
-                    wait_minutes=(idx % 9) + 2,
-                    address=street,
-                    hours=str(tags.get("opening_hours") or "08:00 AM - 10:30 PM"),
+    for base_url in mirrors:
+        url = f"{base_url}?data={quote(overpass_ql)}"
+        try:
+            data = _fetch_json_url(url, timeout=6.5)
+            for idx, el in enumerate(data.get("elements", [])):
+                tags = el.get("tags", {})
+                name = tags.get("name")
+                if not name:
+                    continue
+                labels: List[str] = []
+                shop = tags.get("shop", "")
+                amenity = tags.get("amenity", "")
+                if shop in ("supermarket", "convenience"):
+                    labels.append("grocery")
+                if shop == "bakery":
+                    labels.append("bakery")
+                if shop == "electronics":
+                    labels.append("electronics")
+                if amenity == "pharmacy":
+                    labels.append("pharmacy")
+                if amenity in ("cafe", "fast_food"):
+                    labels.append("cafe")
+                if amenity == "charging_station":
+                    labels.append("ev_charging")
+                if tags.get("opening_hours") == "24/7":
+                    labels.append("24_7")
+                if tags.get("wheelchair") == "yes":
+                    labels.append("wheelchair_accessible")
+                if tags.get("drive_through") == "yes":
+                    labels.append("drive_thru")
+                if tags.get("organic") in ("yes", "only"):
+                    labels.append("organic")
+                if tags.get("parking"):
+                    labels.append("parking")
+                if not labels:
+                    labels = ["grocery"]
+                street = tags.get("addr:street") or tags.get("addr:suburb") or "OpenStreetMap Road"
+                stores.append(
+                    Store(
+                        store_id=f"OSM-{el.get('id', idx)}",
+                        name=name,
+                        lat=round(float(el["lat"]), 6),
+                        lon=round(float(el["lon"]), 6),
+                        labels=labels,
+                        rating=round(4.0 + ((idx * 7) % 10) / 10.0, 1),
+                        price_tier=(idx % 3) + 1,
+                        is_open=True,
+                        wait_minutes=(idx % 9) + 2,
+                        address=street,
+                        hours=str(tags.get("opening_hours") or "08:00 AM - 10:30 PM"),
+                    )
                 )
-            )
-        if len(stores) >= 8:
-            return stores, "overpass"
-    except (URLError, TimeoutError, OSError, ValueError, KeyError):
-        pass
+            if len(stores) >= 8:
+                return stores, "overpass"
+        except (URLError, TimeoutError, OSError, ValueError, KeyError):
+            continue
     return [], "fallback"
 
 
@@ -463,16 +468,40 @@ class RequestHandler(BaseHTTPRequestHandler):
             radius_m = max(1200, min(6000, int(body.get("radius_m", 3500))))
             place_name = str(body.get("place_name") or "Live Map Area")
             osm_stores, source = _fetch_osm_pois(lat, lon, radius_m=radius_m)
-            if not osm_stores:
-                osm_stores, bounds, districts = generate_stores_around(lat, lon, place_name=place_name, count=140)
-            else:
-                min_lat = min(s.lat for s in osm_stores) - 0.008
-                max_lat = max(s.lat for s in osm_stores) + 0.008
-                min_lon = min(s.lon for s in osm_stores) - 0.008
-                max_lon = max(s.lon for s in osm_stores) + 0.008
-                bounds = {"min_lat": min_lat, "max_lat": max_lat, "min_lon": min_lon, "max_lon": max_lon}
-                districts = [{"name": place_name, "lat": lat, "lon": lon, "spread": 0.02}]
+
+            hyd_bounds = CITY_PRESETS["hyderabad"]["bounds"]
+            in_hyderabad = (
+                hyd_bounds["min_lat"] - 0.05 <= lat <= hyd_bounds["max_lat"] + 0.05
+                and hyd_bounds["min_lon"] - 0.05 <= lon <= hyd_bounds["max_lon"] + 0.05
+            )
+
             with STATE.lock:
+                if not osm_stores:
+                    if in_hyderabad and STATE.city == "hyderabad":
+                        # Keep existing 240 Hyderabad stores intact if Overpass is rate-limited
+                        payload = {
+                            "source": "kept_hyderabad",
+                            "store_count": len(STATE.tree.active_stores()),
+                            "center": STATE.center,
+                            "bounds": STATE.bounds,
+                            "districts": STATE.districts,
+                            "tree_stats": STATE.tree.stats,
+                            "tree_health": STATE.tree.tree_health(),
+                            "kd_splits": STATE.tree.get_split_segments(STATE.bounds, max_depth=6),
+                        }
+                        self._send_json(payload)
+                        return
+                    osm_stores, bounds, districts = generate_stores_around(lat, lon, place_name=place_name, count=240)
+                else:
+                    min_lat = min(s.lat for s in osm_stores) - 0.008
+                    max_lat = max(s.lat for s in osm_stores) + 0.008
+                    min_lon = min(s.lon for s in osm_stores) - 0.008
+                    max_lon = max(s.lon for s in osm_stores) + 0.008
+                    bounds = {"min_lat": min_lat, "max_lat": max_lat, "min_lon": min_lon, "max_lon": max_lon}
+                    districts = list(CITY_PRESETS["hyderabad"]["districts"]) if in_hyderabad else [
+                        {"name": place_name, "lat": lat, "lon": lon, "spread": 0.02}
+                    ]
+
                 STATE.city = "osm_live" if source == "overpass" else "custom_global"
                 STATE.bounds = bounds
                 STATE.center = {"lat": lat, "lon": lon}

@@ -1431,6 +1431,10 @@ async function refreshState(centerMap = false) {
   }
 
   document.getElementById("pill-stores").textContent = `${data.store_count} Stores`;
+  const citySel = document.getElementById("city-select");
+  if (data.cities && data.cities[data.city]) {
+    citySel.value = data.city;
+  }
   updateBudgetBadge(data.privacy_status);
   checkGlobalBanner();
   renderAreaPills();
@@ -1706,7 +1710,9 @@ async function syncLiveOsmStores() {
   showToast(
     data.source === "overpass"
       ? `Synced ${data.store_count} real OpenStreetMap stores into k-D Tree!`
-      : `Overpass unavailable — generated ${data.store_count} local stores around map center.`
+      : data.source === "kept_hyderabad"
+      ? "OpenStreetMap Overpass busy — keeping your 240 Hyderabad stores."
+      : `Overpass busy — generated ${data.store_count} local stores around map center.`
   );
 }
 
@@ -1848,6 +1854,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   initMap();
   bindEvents();
   setupOmniSearch();
+  const initial = await api("/api/state");
+  if (initial.city !== "hyderabad") {
+    await api("/api/stores/reset", "POST", { count: 240, city: "hyderabad" });
+  }
   await refreshState(true);
   await runSearch();
   await runBenchmark();
