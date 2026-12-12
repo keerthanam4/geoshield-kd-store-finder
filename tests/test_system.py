@@ -291,12 +291,21 @@ class TestBenchmarkAndHTTPServer(unittest.TestCase):
         self.assertEqual(battle["proposed"]["she_ciphertext_ops"], 0)
         self.assertGreater(battle["base_paper"]["she_ciphertext_ops"], 0)
 
+        # Restore default Hyderabad dataset
+        self._dispatch_http("POST", "/api/stores/reset", {"count": 240, "city": "hyderabad"})
+
+        # Verify Vercel rewrite query-path routing works cleanly
+        code, vstate = self._dispatch_http("GET", "/api/index.py?__path=/api/state")
+        self.assertEqual(code, 200)
+        self.assertEqual(vstate["city"], "hyderabad")
+
+        code, vgeo = self._dispatch_http("GET", "/api/index.py?__path=/api/geocode&q=Charminar")
+        self.assertEqual(code, 200)
+        self.assertGreater(len(vgeo["results"]), 0)
+
         # Verify Vercel serverless handler imports cleanly
         from api.index import handler as vercel_handler
         self.assertTrue(issubclass(vercel_handler, RequestHandler))
-
-        # Restore default Hyderabad dataset
-        self._dispatch_http("POST", "/api/stores/reset", {"count": 240, "city": "hyderabad"})
 
     def test_tree_health_csv_and_attack_audit(self) -> None:
         stores = generate_stores(count=60, seed=5, city="san_francisco")

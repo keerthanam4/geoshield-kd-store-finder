@@ -259,9 +259,23 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def do_GET(self) -> None:
+    def _parse_request(self) -> tuple[str, Dict[str, List[str]]]:
         parsed = urlparse(self.path)
+        qs = parse_qs(parsed.query)
         path = parsed.path
+        if "__path" in qs and qs["__path"]:
+            path = qs["__path"][0]
+        elif path in ("/api/index", "/api/index.py"):
+            orig = self.headers.get("x-vercel-original-url") or self.headers.get("x-invoke-path")
+            if orig:
+                orig_parsed = urlparse(orig)
+                path = orig_parsed.path
+                if not qs:
+                    qs = parse_qs(orig_parsed.query)
+        return path, qs
+
+    def do_GET(self) -> None:
+        path, qs = self._parse_request()
         if path in ("/", "/index.html", "/styles.css", "/app.js"):
             self._serve_static(path)
             return
@@ -291,7 +305,6 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/tree/snapshot":
-            qs = parse_qs(parsed.query)
             max_depth = max(2, min(5, int(qs.get("max_depth", ["4"])[0])))
             with STATE.lock:
                 snap = STATE.tree.export_tree_snapshot(max_depth=max_depth)
@@ -301,7 +314,6 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/voronoi-overlay":
-            qs = parse_qs(parsed.query)
             labels_raw = qs.get("labels", [""])[0]
             req_labels = [x.strip() for x in labels_raw.split(",") if x.strip()]
             with STATE.lock:
@@ -315,7 +327,6 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/geocode":
-            qs = parse_qs(parsed.query)
             query = qs.get("q", [""])[0].strip()
             if not query:
                 self._send_json({"results": HYDERABAD_LANDMARKS[:8]})
@@ -369,8 +380,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Not found"}, status=HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
-        parsed = urlparse(self.path)
-        path = parsed.path
+        path, _ = self._parse_request()
         try:
             body = self._read_json()
         except json.JSONDecodeError:
@@ -655,11 +665,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Not found"}, status=HTTPStatus.NOT_FOUND)
 
     def do_PUT(self) -> None:
-        parsed = urlparse(self.path)
-        if not parsed.path.startswith("/api/stores/"):
+        path, _ = self._parse_request()
+        if not path.startswith("/api/stores/"):
             self._send_json({"error": "Not found"}, status=HTTPStatus.NOT_FOUND)
             return
-        store_id = parsed.path.split("/api/stores/", 1)[1]
+        store_id = path.split("/api/stores/", 1)[1]
         body = self._read_json()
         with STATE.lock:
             existing = STATE.tree.index_by_id.get(store_id)
@@ -691,11 +701,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         self._send_json(payload)
 
     def do_DELETE(self) -> None:
-        parsed = urlparse(self.path)
-        if not parsed.path.startswith("/api/stores/"):
+        path, _ = self._parse_request()
+        if not path.startswith("/api/stores/"):
             self._send_json({"error": "Not found"}, status=HTTPStatus.NOT_FOUND)
             return
-        store_id = parsed.path.split("/api/stores/", 1)[1]
+        store_id = path.split("/api/stores/", 1)[1]
         with STATE.lock:
             op = STATE.tree.soft_delete(store_id)
             if not op["deleted"]:
