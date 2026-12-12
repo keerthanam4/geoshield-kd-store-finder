@@ -112,9 +112,19 @@ function priceBadge(tier) {
 async function api(url, method = "GET", body = null) {
   const opts = { method, headers: { "Content-Type": "application/json" } };
   if (body !== null) opts.body = JSON.stringify(body);
-  const res = await fetch(url, opts);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  try {
+    const res = await fetch(url, opts);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.json();
+  } catch (err) {
+    if (method === "GET") {
+      await new Promise((r) => setTimeout(r, 450));
+      const retryRes = await fetch(url, opts);
+      if (!retryRes.ok) throw new Error(`HTTP ${retryRes.status}`);
+      return retryRes.json();
+    }
+    throw err;
+  }
 }
 
 function switchSidebarView(viewName) {
@@ -1414,8 +1424,7 @@ function setupOmniSearch() {
   };
 }
 
-async function refreshState(centerMap = false) {
-  const data = await api("/api/state");
+function applyStateData(data, centerMap = false) {
   state.city = data.city;
   state.districts = data.districts || [];
   state.stores = data.stores;
@@ -1445,6 +1454,11 @@ async function refreshState(centerMap = false) {
   if (state.showVoronoi) loadVoronoiOverlay();
   renderTreeStatsGrid();
   renderStoreTable();
+}
+
+async function refreshState(centerMap = false) {
+  const data = await api("/api/state");
+  applyStateData(data, centerMap);
 }
 
 function bindEvents() {
@@ -1857,8 +1871,10 @@ window.addEventListener("DOMContentLoaded", async () => {
   const initial = await api("/api/state");
   if (initial.city !== "hyderabad") {
     await api("/api/stores/reset", "POST", { count: 240, city: "hyderabad" });
+    await refreshState(true);
+  } else {
+    applyStateData(initial, true);
   }
-  await refreshState(true);
   await runSearch();
   await runBenchmark();
 });
